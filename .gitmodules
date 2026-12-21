@@ -1,0 +1,3 @@
+[submodule "ai-overview-searxng"]
+	path = ai-overview-searxng
+	url = https://github.com/jacobabahn/ai-overview-searxng

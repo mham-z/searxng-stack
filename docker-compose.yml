@@ -37,9 +37,11 @@ services:
     network_mode: service:tailscale
     volumes:
       - ./searxng:/etc/searxng:Z
+      - ./ai-overview-searxng/src/ai_overview:/usr/local/searxng/ai_overview:ro
     environment:
       - SEARXNG_BASE_URL=https://searxng.${TAILNET_DOMAIN}/
       - SEARXNG_SECRET=${SEARXNG_SECRET}
+      - AI_OVERVIEW_SECRET=${AI_OVERVIEW_SECRET}
     depends_on:
       - valkey
     restart: unless-stopped

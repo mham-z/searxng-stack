@@ -1,0 +1,22 @@
+default_profile: openrouter
+model_picker: false
+chat_mode: false
+follow_up_suggestions: false
+max_sources: 4
+evidence_bytes: 6000
+token_ttl_seconds: 1800
+max_concurrent: 2
+answer_cache_entries: 512
+answer_cache_ttl_seconds: 3600
+
+profiles:
+  openrouter:
+    backend: openrouter
+    model: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
+    api_key_env: AI_OVERVIEW_SECRET
+    max_output_tokens: 4098
+
+  # local:
+    # backend: local
+    # model: x
+    # endpoint: http://192.168.1.0/v1

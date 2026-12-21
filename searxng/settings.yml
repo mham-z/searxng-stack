@@ -50,6 +50,10 @@ enabled_plugins:
   - 'Calculator'
   - 'Tor check plugin'
 
+plugins:
+  ai_overview.plugin.SXNGPlugin:
+    active: true
+
 engines:
   # disable
   - name: google
