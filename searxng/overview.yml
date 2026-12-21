@@ -1,6 +1,7 @@
 default_profile: openrouter
 model_picker: false
 chat_mode: false
+max_turns: 999999999999
 follow_up_suggestions: false
 max_sources: 4
 evidence_bytes: 6000
