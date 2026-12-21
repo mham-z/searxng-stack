@@ -23,8 +23,6 @@ server:
 ui:
   default_theme: simple
   default_locale: "en"
-  theme_args:
-    simple_style: black
   center_alignment: true
   query_in_title: true
   search_on_category_select: true
