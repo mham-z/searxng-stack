@@ -1,0 +1,113 @@
+use_default_settings: true
+
+general:
+  instance_name: "mham-z's SearXNG"
+  enable_metrics: true
+  contact_url: "mailto:muhammadhzia@gmail.com"
+
+search:
+  safe_search: 0
+  autocomplete: "google"
+  default_lang: "en-PK"
+  formats:
+    - html
+    - json
+  favicon_resolver: "duckduckgo"
+
+server:
+  secret_key: "${SEARXNG_SECRET}"
+  image_proxy: false
+  method: "GET"
+  limiter: false
+
+ui:
+  default_theme: simple
+  default_locale: "en"
+  theme_args:
+    simple_style: black
+  center_alignment: true
+  query_in_title: true
+  search_on_category_select: true
+  results_on_new_tab: false
+  url_formatting: pretty
+
+outgoing:
+  request_timeout: 12.0
+  max_request_timeout: 20.0
+  source_ips:
+    - 0.0.0.0
+  pool_connections: 100
+  pool_maxsize: 20
+  enable_http2: true
+
+enabled_plugins:
+  - 'Hash plugin'
+  - 'Self Information'
+  - 'Tracker URL remover'
+  - 'Unit converter plugin'
+  - 'Open Access DOI rewrite'
+  - 'Hostnames plugin'
+  - 'Calculator'
+  - 'Tor check plugin'
+
+engines:
+  # disable
+  - name: google
+    disabled: true
+  - name: google cse
+    disabled: true
+  - name: brave
+    disabled: true
+  - name: startpage
+    inactive: true
+    disabled: true
+  - name: qwant
+    disabled: false
+  - name: seznam
+    disabled: true
+  - name: naver
+    disabled: true
+  - name: yandex
+    disabled: true
+  - name: yahoo
+    disabled: true
+  - name: hoogle
+    disabled: true
+  - name: bing
+    disabled: true # why are you polluting my results with porn?
+    weight: 1.0
+
+  # core
+  - name: duckduckgo
+    disabled: false
+    weight: 1.5
+  - name: mojeek
+    inactive: false
+    disabled: false
+    weight: 0.8
+
+  # dev
+  - name: wikipedia
+    disabled: false
+  - name: github
+    disabled: false
+  - name: stackoverflow
+    disabled: false
+  - name: arch linux wiki
+    disabled: false
+  - name: nixos wiki
+    disabled: false
+  - name: gentoo
+    disabled: false
+  - name: national vulnerability database
+    disabled: false
+  - name: hackernews
+    disabled: false
+  - name: gitlab
+    disabled: false
+  - name: huggingface
+    disabled: false
+  - name: sourcehut
+    disabled: false
+  - name: codeberg
+    disabled: false
