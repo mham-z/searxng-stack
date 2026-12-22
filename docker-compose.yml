@@ -37,11 +37,13 @@ services:
     network_mode: service:tailscale
     volumes:
       - ./searxng:/etc/searxng:Z
-      - ./ai-overview-searxng/src/ai_overview:/usr/local/searxng/ai_overview:ro
+      - ./ai_answers.py:/usr/local/searxng/searx/plugins/ai_answers.py:ro,Z
     environment:
       - SEARXNG_BASE_URL=https://searxng.${TAILNET_DOMAIN}/
       - SEARXNG_SECRET=${SEARXNG_SECRET}
-      - AI_OVERVIEW_SECRET=${AI_OVERVIEW_SECRET}
+      - LLM_PROVIDER=openrouter
+      - LLM_KEY=${AI_OVERVIEW_SECRET}
+      - LLM_MODEL=nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
     depends_on:
       - valkey
     restart: unless-stopped

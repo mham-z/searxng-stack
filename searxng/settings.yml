@@ -49,7 +49,7 @@ enabled_plugins:
   - 'Tor check plugin'
 
 plugins:
-  ai_overview.plugin.SXNGPlugin:
+  searx.plugins.ai_answers.SXNGPlugin:  
     active: true
 
 engines:
