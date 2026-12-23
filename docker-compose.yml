@@ -33,7 +33,13 @@ services:
 
   searxng:
     container_name: searxng
-    image: docker.io/searxng/searxng:latest
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM searxng/searxng:latest
+        RUN /usr/local/searxng/.venv/bin/python3 -m ensurepip && \
+            /usr/local/searxng/.venv/bin/python3 -m pip install --no-cache-dir trafilatura && \
+            /usr/local/searxng/.venv/bin/python3 -m pip uninstall -y pip
     network_mode: service:tailscale
     volumes:
       - ./searxng:/etc/searxng:Z

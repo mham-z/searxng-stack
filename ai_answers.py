@@ -11,12 +11,32 @@ from searx.result_types import EngineResults
 from searx import settings
 from flask_babel import gettext
 from markupsafe import Markup
+from trafilatura import extract
+from urllib3.util import Retry
+import urllib3
+from concurrent.futures import ThreadPoolExecutor   
 
 logger = logging.getLogger(__name__)
 
 TOKEN_EXPIRY_SEC = 3600
 STREAM_CHUNK_SIZE = 512
 STREAM_TIMEOUT_SEC = 60
+
+_pool = urllib3.PoolManager(
+    maxsize=10,
+    retries=Retry(total=0),
+    timeout=urllib3.Timeout(connect=3, read=5)
+)
+
+def extract_page(url: str, max_chars: int = 3000) -> str:
+    try:
+        resp = _pool.request('GET', url, headers={"User-Agent": "Mozilla/5.0"})
+        if resp.status != 200:
+            return ""
+        text = extract(resp.data.decode('utf-8', errors='ignore'), fast=True)
+        return (text or "")[:max_chars]
+    except Exception:
+        return ""   
 
 def _get_streaming_connection(url: str):
     parsed = urlparse(url)
@@ -1436,6 +1456,13 @@ class SXNGPlugin(Plugin):
             })
         return True
 
+
+    def _fetch_bodies(self, results, max_chars=3000, workers=10):
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            bodies = list(pool.map(lambda r: extract_page(r['url'], max_chars), results))   
+        for r, body in zip(results, bodies):
+            r['body'] = body or ""
+
     def _assemble_context(self, clean_results, infoboxes, answers, offset=0) -> tuple[str, list]:
         """Builds context string from normalized search data. Returns (context_str, urls)."""
         context_parts = []
@@ -1472,7 +1499,8 @@ class SXNGPlugin(Plugin):
             domain = urlparse(url).netloc.replace('www.', '')
             date_str = f" ({r.get('publishedDate')})" if r.get('publishedDate') else ""
             title = r.get('title', '').replace('\n', ' ').strip()
-            content = str(r.get('content', '')).replace('\n', ' ').strip()[:800]
+            body = str(r.get('body', '')).strip()
+            content = body if body else str(r.get('content', '')).replace('\n', ' ').strip()[:800]
             idx = i + 1 + offset
             deep_lines.append(f"[{idx}] {domain}{date_str}: {title}: {content}")
         
@@ -1519,6 +1547,10 @@ class SXNGPlugin(Plugin):
             raw_answers = getattr(search.result_container, 'answers', [])
             
             clean_results, infoboxes, answers = self._parse_aux_results(raw_results, raw_infoboxes, raw_answers)
+
+            deep = clean_results[:self.context_deep_count]
+            self._fetch_bodies(deep)
+
             context_str, _ = self._assemble_context(clean_results, infoboxes, answers)
 
             ts = str(int(time.time()))
@@ -1655,5 +1687,6 @@ class SXNGPlugin(Plugin):
             '''
             search.result_container.answers.add(results.types.Answer(answer=Markup(html_payload)))
         except Exception as e:
-            logger.error(f"{PLUGIN_NAME}: {e}")
+            import traceback
+            logger.error(f"{PLUGIN_NAME}: {e}\n{traceback.format_exc()}")
         return results
