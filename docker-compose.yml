@@ -41,9 +41,10 @@ services:
     environment:
       - SEARXNG_BASE_URL=https://searxng.${TAILNET_DOMAIN}/
       - SEARXNG_SECRET=${SEARXNG_SECRET}
-      - LLM_PROVIDER=openrouter
+      - LLM_PROVIDER=gemini
       - LLM_KEY=${AI_OVERVIEW_SECRET}
-      - LLM_MODEL=nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free
+      - LLM_MODEL=gemma-4-26b-a4b-it
+      - LLM_REASONING_MAX_TOKENS=500
     depends_on:
       - valkey
     restart: unless-stopped
