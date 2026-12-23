@@ -51,7 +51,7 @@ PROVIDER_PRESETS = {
     'ollama':     {'url': 'http://localhost:11434/v1/chat/completions',       'model': 'llama3.2'},
     'localai':    {'url': 'http://localhost:8080/v1/chat/completions',        'model': 'gpt-4'},
     'lmstudio':   {'url': 'http://localhost:1234/v1/chat/completions',        'model': 'local-model'},
-    'gemini':     {'url': 'https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent', 'model': 'gemma-3-27b-it'},
+    'gemini':     {'url': 'https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse', 'model': 'gemma-3-27b-it'},
     'azure':      {'url': None,                                               'model': 'azure-deployment'},
     'huggingface': {'url': 'https://api-inference.huggingface.co/models/{model}/v1/chat/completions', 'model': 'meta-llama/Meta-Llama-3-8B-Instruct'}
 }
@@ -552,7 +552,7 @@ FRONTEND_JS_TEMPLATE = r"""
             const flushBuffer = (force = false) => {
                 if (!buffer) return;
                 
-                buffer = buffer.replace(/\[(?:KNOWLEDGE GRAPH|INFOBOX|\*)\]/g, '');
+                buffer = buffer.replace(/\s*\[(?:KNOWLEDGE GRAPH|INFOBOX|\*)\]/g, '');
                 if (!buffer) return;
                 
                 if (force) {
@@ -917,6 +917,11 @@ class SXNGPlugin(Plugin):
         except ValueError:
             logger.warning(f"{PLUGIN_NAME}: Invalid LLM_REASONING_MAX_TOKENS value. Enforcing default (0).")
             self.reasoning_max_tokens = 0
+
+        self.thinking_level = os.getenv('LLM_THINKING_LEVEL', '').upper().strip()
+        self.include_thoughts = os.getenv('LLM_INCLUDE_THOUGHTS', 'false').lower().strip() in ('true', '1', 'yes', 'on')
+
+
         self.extra_body = {}
         raw_extra_body = os.getenv('LLM_EXTRA_BODY', '').strip()
         if raw_extra_body:
@@ -1125,7 +1130,6 @@ class SXNGPlugin(Plugin):
                 return Response("Missing API key or query", status=400)
             
             today = time.strftime("%Y-%m-%d")
-            target_words = int(self.max_tokens * 0.75 * 0.70)
             lang_instruction = f" Respond in {lang}." if lang not in ('all', 'auto') else ""
 
             base_sys = self.system_prompt if self.system_prompt else "You are a direct, citation-accurate search synthesis engine."
@@ -1136,14 +1140,20 @@ class SXNGPlugin(Plugin):
                 if indices:
                     max_source_idx = max(map(int, indices))
 
+            if max_source_idx > 0:
+                cite_rule = f"MUST CITE SOURCES by tailing a sentence with [1] or [1,2] using ONLY numbers 1 through {max_source_idx}. Never use ranges like [1-3] or numbers above {max_source_idx}. If citing general knowledge or the knowledge graph, use [*] in its own brackets (never mix * with numbers)."
+            else:
+                cite_rule = "No numbered sources available. Cite general knowledge and knowledge graph facts with [*]."
+
             CORE_RULES = [
                 "Answer the question directly using the provided context.",
-                "MUST CITE SOURCES by tailing a sentence with [n] or [n,n] etc. If citing general knowledge, use [*].",
+                cite_rule,
+                "Ignore irrelevant, spam, or unrelated search results (e.g., mismatched domains or off-topic pages) even if they share keywords with the query.",
                 "Do not use filler words, transitions, or meta-commentary.",
                 "Never explain your process. The user expects a direct response.",
                 "Response format must be plain text with no markdown. Break the answer into short paragraphs (2-4 sentences each) separated by a blank line.",
-                f"High density: Expert-briefing level. Target response length: ~{target_words} words.",
-                "If sources and general knowledge are insufficient, respond with 'Insufficient information to answer.'"
+                "Keep the response concise and high-density (2-3 short paragraphs maximum). Do not count words.",
+                "If sources and general knowledge are insufficient, respond with 'My sources do not answer your search query. Here is what I know:' and then on the new line write your general knowledge of the query."
             ]
 
             if q == "Continue":
@@ -1177,22 +1187,48 @@ class SXNGPlugin(Plugin):
 <USER_QUERY>{q}</USER_QUERY>"""
 
             def stream_gemini():
-                if '?' in self.endpoint_url:
-                    url = f"{self.endpoint_url}&key={self.api_key}"
-                else:
-                    url = f"{self.endpoint_url}?key={self.api_key}"
+                base_url = self.endpoint_url
+                if 'alt=sse' not in base_url:
+                    base_url += ('&' if '?' in base_url else '?') + 'alt=sse'
+                url = f"{base_url}&key={self.api_key}"
 
                 conn = None
                 try:
                     conn, path = _get_streaming_connection(url)
+
+                    is_no_think = (self.reasoning_max_tokens == 0 and self.thinking_level in ('', 'MINIMAL', 'OFF', 'NONE'))
+                    gen_config = {
+                        "maxOutputTokens": self.max_tokens if is_no_think else min((self.max_tokens + self.reasoning_max_tokens) * 4, 8192),
+                        "temperature": self.temperature,
+                    }
+
+                    if 'gemini' in self.model.lower():
+                        thinking_cfg = {}
+                        if 'gemini-2.5' in self.model.lower():
+                            thinking_cfg["thinkingBudget"] = self.reasoning_max_tokens
+                        else:
+                            if self.thinking_level in ('MINIMAL', 'LOW', 'MEDIUM', 'HIGH'):
+                                thinking_cfg["thinkingLevel"] = self.thinking_level
+                            elif self.reasoning_max_tokens == 0:
+                                thinking_cfg["thinkingLevel"] = "LOW" if '3.8-flash' in self.model.lower() else "MINIMAL"
+                        if self.include_thoughts:
+                            thinking_cfg["includeThoughts"] = True
+                        if thinking_cfg:
+                            gen_config["thinkingConfig"] = thinking_cfg
+
+                    gen_config.update(self.extra_body)
+
                     payload = json.dumps({
                         "systemInstruction": {"parts": [{"text": system_message}]},
                         "contents": [{"parts": [{"text": user_message}]}],
-                        "generationConfig": {"maxOutputTokens": min((self.max_tokens + self.reasoning_max_tokens) * 4, 8192), "temperature": self.temperature}
+                        "generationConfig": gen_config
                     })
-                    conn.request("POST", path, body=payload.encode('utf-8'), headers={"Content-Type": "application/json"})
+                    conn.request("POST", path, body=payload.encode('utf-8'), headers={
+                        "Content-Type": "application/json",
+                        "Accept": "text/event-stream"
+                    })
                     res = conn.getresponse()
-                     
+
                     if res.status != 200:
                         body = res.read(2048).decode('utf-8', errors='replace')[:500]
                         logger.error(f"{PLUGIN_NAME}: Gemini API {res.status}: {body}")
@@ -1200,72 +1236,80 @@ class SXNGPlugin(Plugin):
                         return
 
                     decoder = json.JSONDecoder()
-                    utf8_decoder = codecs.getincrementaldecoder('utf-8')(errors='replace')
-                    buffer = ""
+                    in_reasoning_block = False
+
                     while True:
-                        chunk = res.read(STREAM_CHUNK_SIZE)
-                        if not chunk: 
-                            buffer += utf8_decoder.decode(b'', final=True)
+                        line_bytes = res.readline()
+                        if not line_bytes:
                             break
-                        buffer += utf8_decoder.decode(chunk)
-                        while buffer:
-                            buffer = buffer.lstrip()
-                            if buffer.startswith('['):
-                                buffer = buffer[1:].lstrip()
-                            elif buffer.startswith(','):
-                                buffer = buffer[1:].lstrip()
-                            elif buffer.startswith(']'):
-                                buffer = buffer[1:].lstrip()
-                                
-                            if not buffer: break
-                            try:
-                                obj, idx = decoder.raw_decode(buffer)
-                                items = obj if isinstance(obj, list) else [obj]
-                                for item in items:
-                                    if not isinstance(item, dict):
-                                        continue
-                                    
-                                    if 'promptFeedback' in item and item['promptFeedback'].get('blockReason'):
-                                        yield f"\n⚠️ Gemini blocked prompt. Reason: {item['promptFeedback']['blockReason']}\n"
-                                        return
-                                        
-                                    candidates = item.get('candidates')
-                                    if not isinstance(candidates, list) or len(candidates) == 0:
-                                        continue
-                                        
-                                    first_candidate = candidates[0]
-                                    if not isinstance(first_candidate, dict):
-                                        continue
-                                    
-                                    if first_candidate.get('finishReason') == 'SAFETY':
-                                        yield "\n⚠️ Gemini stopped generation due to safety filters.\n"
-                                        return
-                                        
-                                    content = first_candidate.get('content')
-                                    if not isinstance(content, dict):
-                                        continue
-                                        
-                                    parts = content.get('parts')
-                                    if not isinstance(parts, list) or len(parts) == 0:
-                                        continue
-                                        
-                                    first_part = parts[0]
-                                    if isinstance(first_part, dict):
-                                        text = first_part.get('text')
-                                        if text and isinstance(text, str):
-                                            yield text
-                                            
-                                buffer = buffer[idx:]
-                            except json.JSONDecodeError: 
-                                break
-                            except Exception as parse_err:
-                                logger.debug(f"{PLUGIN_NAME}: Ignored malformed Gemini chunk. Error: {parse_err}")
-                                break
+
+                        line = line_bytes.decode('utf-8', errors='replace').strip()
+                        if not line or not line.startswith("data: "):
+                            continue
+
+                        data_str = line[6:].strip()
+                        if not data_str or data_str == "[DONE]":
+                            continue
+
+                        try:
+                            item, _ = decoder.raw_decode(data_str)
+                            if not isinstance(item, dict):
+                                continue
+
+                            if 'promptFeedback' in item and item['promptFeedback'].get('blockReason'):
+                                yield f"\n⚠️ Gemini blocked prompt. Reason: {item['promptFeedback']['blockReason']}\n"
+                                return
+
+                            candidates = item.get('candidates')
+                            if not isinstance(candidates, list) or len(candidates) == 0:
+                                continue
+
+                            first_candidate = candidates[0]
+                            if not isinstance(first_candidate, dict):
+                                continue
+
+                            if first_candidate.get('finishReason') == 'SAFETY':
+                                yield "\n⚠️ Gemini stopped generation due to safety filters.\n"
+                                return
+
+                            content = first_candidate.get('content')
+                            if not isinstance(content, dict):
+                                continue
+
+                            parts = content.get('parts')
+                            if not isinstance(parts, list):
+                                continue
+
+                            for part in parts:
+                                if not isinstance(part, dict):
+                                    continue
+                                text = part.get('text')
+                                if not text or not isinstance(text, str):
+                                    continue
+                                if part.get('thought'):
+                                    if self.include_thoughts:
+                                        if not in_reasoning_block:
+                                            yield "<think>\n"
+                                            in_reasoning_block = True
+                                        yield text
+                                else:
+                                    if in_reasoning_block:
+                                        yield "\n</think>\n\n"
+                                        in_reasoning_block = False
+                                    yield text
+                        except json.JSONDecodeError:
+                            pass
+                        except Exception as parse_err:
+                            logger.debug(f"{PLUGIN_NAME}: Ignored malformed Gemini SSE chunk. Error: {parse_err}")
+
+                    if in_reasoning_block:
+                        yield "\n</think>\n\n"
                 except Exception as e:
                     logger.error(f"{PLUGIN_NAME}: Gemini stream error: {e}")
                     yield f"\n⚠️ Connection Error: {e}\n"
                 finally:
-                    if conn: conn.close()
+                    if conn:
+                        conn.close()
 
             def stream_openai_compatible():
                 conn = None
