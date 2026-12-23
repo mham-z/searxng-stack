@@ -1132,7 +1132,7 @@ class SXNGPlugin(Plugin):
             today = time.strftime("%Y-%m-%d")
             lang_instruction = f" Respond in {lang}." if lang not in ('all', 'auto') else ""
 
-            base_sys = self.system_prompt if self.system_prompt else "You are a direct, citation-accurate search synthesis engine."
+            base_sys = self.system_prompt if self.system_prompt else "You are a warm, direct, helpful, and citation-accurate search synthesis engine."
             SYSTEM = f"{base_sys} Today is {today}.{lang_instruction}"
             max_source_idx = 0
             if context_text:
